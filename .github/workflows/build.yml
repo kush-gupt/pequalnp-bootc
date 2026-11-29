@@ -57,6 +57,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: worker
+          file: worker/Containerfile
           push: ${{ github.event_name != 'pull_request' }}
           tags: ghcr.io/${{ github.repository_owner }}/pequalnp-worker:latest
           cache-from: type=gha
@@ -77,6 +78,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: bootc
+          file: bootc/Containerfile
           push: ${{ github.event_name != 'pull_request' }}
           tags: ghcr.io/${{ github.repository_owner }}/pequalnp-bootc:latest
           cache-from: type=gha
