@@ -7,6 +7,7 @@
 # and the GitHub PAT is written into the running VM afterwards.
 FROM quay.io/fedora/fedora-bootc:43
 
+# hadolint ignore=DL3041 -- versions track the fedora-bootc base digest
 RUN dnf -y install \
       podman nftables dnsmasq bind-utils qemu-guest-agent openssh-server \
     && dnf clean all \
