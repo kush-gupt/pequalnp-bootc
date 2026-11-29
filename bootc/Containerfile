@@ -17,6 +17,7 @@ RUN dnf -y install \
 COPY rootfs/ /
 
 RUN chmod 755 /usr/local/sbin/pequalnp-fw-refresh /usr/local/sbin/pequalnp-load-worker \
+    && chmod 440 /etc/sudoers.d/pequalnp-worker \
     && systemctl enable \
       sshd dnsmasq \
       pequalnp-fw.service pequalnp-fw-refresh.timer \

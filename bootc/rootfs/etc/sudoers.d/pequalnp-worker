@@ -1,0 +1,4 @@
+# The worker account is the VM's only login and the VM is single-purpose;
+# passwordless sudo lets the operator administer bootc (upgrade/rollback)
+# over key-only SSH. Root login itself stays disabled.
+worker ALL=(ALL) NOPASSWD: ALL
