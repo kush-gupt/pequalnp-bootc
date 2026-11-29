@@ -21,6 +21,12 @@ done
 IPS="$(printf '%s' "$IPS" | sort -u | grep -v '^$' || true)"
 [ -n "$IPS" ] || { echo "no IPs resolved; keeping old set" >&2; exit 1; }
 ELEMENTS="$(echo "$IPS" | paste -sd, -)"
-nft flush set inet pequalnp allow4
+# ADD only, never flush outside of boot: GitHub and friends rotate DNS
+# answers (60s TTL), so the set must accumulate the addresses a name has
+# recently resolved to, or a lookup that rotates mid-session lands on an
+# IP the firewall has not seen. The table (and set) starts empty at boot
+# when pequalnp-fw.service loads the ruleset, which bounds staleness to
+# one boot cycle; the accumulated addresses belong to the allowlisted
+# operators' announced space.
 nft add element inet pequalnp allow4 "{ $ELEMENTS }"
-echo "allow4 now: $ELEMENTS"
+echo "allow4 added: $ELEMENTS"

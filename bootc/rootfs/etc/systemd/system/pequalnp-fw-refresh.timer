@@ -1,9 +1,9 @@
 [Unit]
-Description=Quarter-hourly egress allowlist refresh
+Description=Egress allowlist refresh every 2 minutes (DNS rotation tracking)
 
 [Timer]
-OnBootSec=2min
-OnUnitActiveSec=15min
+OnBootSec=1min
+OnUnitActiveSec=2min
 
 [Install]
 WantedBy=timers.target
