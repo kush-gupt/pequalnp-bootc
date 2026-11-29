@@ -14,7 +14,9 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # git, curl, python3 are the join.txt requirements (python3/curl already in
 # base); gcc/make for Lean native linking, tar/gzip/xz for elan+cache,
 # ca-certificates for TLS. Nothing else.
-# hadolint ignore=DL3041 -- package versions are pinned by the base image digest and the hardened repo's lockfile, not by hand-written version strings
+# DL3041 ignored: package versions are pinned by the base image digest and
+# the hardened repo's lockfile, not by hand-written version strings.
+# hadolint ignore=DL3041
 RUN dnf install -y --setopt=install_weak_deps=False \
       git gcc make tar gzip xz ca-certificates \
     && dnf clean all && rm -rf /var/cache/dnf
