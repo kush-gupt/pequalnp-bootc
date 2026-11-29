@@ -6,7 +6,7 @@
 # packages are public.
 set -euo pipefail
 IMG="${PEQUALNP_WORKER_IMAGE:-ghcr.io/kush-gupt/pequalnp-worker:latest}"
-install -d -o worker -g worker /home/worker/pequalnp/work/repo
+install -d -o worker -g worker /home/worker/pequalnp /home/worker/pequalnp/work /home/worker/pequalnp/work/repo
 runuser -u worker -- env XDG_RUNTIME_DIR="/run/user/$(id -u worker)" \
   podman pull "$IMG"
 runuser -u worker -- env XDG_RUNTIME_DIR="/run/user/$(id -u worker)" \
