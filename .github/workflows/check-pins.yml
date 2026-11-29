@@ -1,0 +1,33 @@
+name: check-pins
+
+# Watches the pinned bases. If the Red Hat Hardened catalog publishes a
+# newer python builder digest, or fedora-bootc:43 moves, opens a PR that
+# bumps the pin so a human/agent reviews the diff before it merges.
+on:
+  schedule:
+    - cron: "43 7 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compare pins against upstream
+        id: pins
+        run: bash scripts/check-pins.sh
+      - name: Open PR if pins moved
+        if: steps.pins.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          commit-message: "chore: bump pinned base images"
+          title: "Bump pinned base images"
+          body: |
+            Automated pin check found a newer base image digest.
+            Review the upstream changes, then merge to rebuild and
+            publish; the VM picks it up on its next bootc upgrade.
+          branch: chore/bump-pins

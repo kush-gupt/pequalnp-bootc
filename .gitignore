@@ -1,0 +1,9 @@
+# Never commit credentials, keys, or deployment-local state.
+deploy/bib-config.toml
+*.tar
+*.qcow2
+output/
+work/
+gh-pat
+.pnp/
+*.log

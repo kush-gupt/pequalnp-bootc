@@ -1,0 +1,9 @@
+# bootc-image-builder config template. Copy to bib-config.toml (which is
+# gitignored), replace the key with YOUR public key, and keep the copy
+# private. This is the only place a login key enters the deployment:
+# it is injected into the disk image at build time and is never part of
+# the published bootc image or this repository.
+[[customizations.user]]
+name = "worker"
+key = "ssh-ed25519 AAAA...replace-with-your-public-key"
+groups = ["wheel"]

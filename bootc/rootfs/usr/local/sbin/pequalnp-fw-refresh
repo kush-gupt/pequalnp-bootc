@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Refresh the egress allowlist IP set from DNS (via the local filtering
+# resolver only). Domains are the entire network world of the worker:
+# GitHub (fork, PRs, releases), pequalnp.com (the desk), Lean/Mathlib
+# cache, and the Red Hat registry (image rebuilds inside the VM).
+set -uo pipefail
+DOMAINS=(
+  github.com api.github.com codeload.github.com
+  raw.githubusercontent.com objects.githubusercontent.com
+  uploads.github.com media.githubusercontent.com
+  pequalnp.com
+  releases.lean-lang.org leanprover-community.github.io ghcr.io pkg-containers.githubusercontent.com
+  registry.access.redhat.com
+)
+IPS=""
+for d in "${DOMAINS[@]}"; do
+  got="$(dig +short +time=3 +tries=1 @127.0.0.1 "$d" A 2>/dev/null | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' || true)"
+  IPS="$IPS $got"
+done
+IPS="$(echo $IPS | tr ' ' '\n' | sort -u | grep -v '^$' || true)"
+[ -n "$IPS" ] || { echo "no IPs resolved; keeping old set" >&2; exit 1; }
+ELEMENTS="$(echo "$IPS" | paste -sd, -)"
+nft flush set inet pequalnp allow4
+nft add element inet pequalnp allow4 "{ $ELEMENTS }"
+echo "allow4 now: $ELEMENTS"

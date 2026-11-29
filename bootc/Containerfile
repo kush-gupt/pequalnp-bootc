@@ -1,0 +1,23 @@
+# pequalnp host OS — bootc image.
+# The entire VM is this image: OS, firewall, filtering resolver, worker
+# tooling. Upgrades are `bootc upgrade` (or the automatic timer) pulling a
+# new digest of this image from GHCR; rollbacks are `bootc rollback`.
+# No SSH keys, tokens, or host-specific values are baked in: the deploy
+# step injects the login key with bootc-image-builder user customization,
+# and the GitHub PAT is written into the running VM afterwards.
+FROM quay.io/fedora/fedora-bootc:43
+
+RUN dnf -y install \
+      podman nftables dnsmasq bind-utils qemu-guest-agent openssh-server \
+    && dnf clean all \
+    && ostree container commit
+
+COPY rootfs/ /
+
+RUN chmod 755 /usr/local/sbin/pequalnp-fw-refresh /usr/local/sbin/pequalnp-load-worker \
+    && systemctl enable \
+      sshd dnsmasq \
+      pequalnp-fw.service pequalnp-fw-refresh.timer \
+      pequalnp-load-worker.service \
+      bootc-fetch-apply-updates.timer \
+    && ostree container commit

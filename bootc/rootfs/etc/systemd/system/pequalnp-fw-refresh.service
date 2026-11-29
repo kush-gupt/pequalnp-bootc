@@ -1,0 +1,7 @@
+[Unit]
+Description=Refresh pequalnp egress allowlist IP set from filtered DNS
+After=pequalnp-fw.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pequalnp-fw-refresh

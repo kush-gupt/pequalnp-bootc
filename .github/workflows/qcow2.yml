@@ -1,0 +1,33 @@
+name: qcow2
+
+# Builds a bootable qcow2 of the bootc image with bootc-image-builder
+# and uploads it as a workflow artifact. The artifact contains NO login
+# key: deploy/deploy-vm.sh rebuilds locally with a private bib config
+# that injects the operator's SSH key, or injects the key into the
+# downloaded image with virt-customize before first boot.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  qcow2:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Build qcow2 with bootc-image-builder
+        run: |
+          mkdir -p output
+          sudo podman run --rm --privileged \
+            --security-opt label=type:unconfined_t \
+            -v "$PWD/output:/output" \
+            -v /var/lib/containers/storage:/var/lib/containers/storage \
+            quay.io/centos-bootc/bootc-image-builder:latest \
+            --type qcow2 \
+            ghcr.io/${{ github.repository_owner }}/pequalnp-bootc:latest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pequalnp-qcow2
+          path: output/qcow2/disk.qcow2
+          retention-days: 7

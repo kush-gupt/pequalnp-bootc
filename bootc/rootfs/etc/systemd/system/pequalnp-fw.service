@@ -1,0 +1,13 @@
+[Unit]
+Description=pequalnp egress lockdown (nftables allowlist, default drop)
+After=network-online.target dnsmasq.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/nft -f /etc/nftables/pequalnp.nft
+ExecStart=/usr/local/sbin/pequalnp-fw-refresh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

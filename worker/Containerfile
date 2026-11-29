@@ -1,0 +1,64 @@
+# pequalnp worker image — custom, rootless, Red Hat Hardened Image base
+# Base: hi/python builder variant (the only hardened variant with bash+dnf,
+# which pnp.sh / lake need at runtime). Pinned by digest, not tag.
+# Catalog: registry.access.redhat.com/hi/python:3.14.10-builder
+#   digest sha256:ac23e0af2ed55ba0020878a6cb4fc1bd9fd380cbd95ef5b9a193b2bb719451c1
+#   UID 65532, SLSA Build L3. CVE check 2026-11-28: 0 critical, 8 high,
+#   20 medium, 3 low for this tag (catalog /vulnerabilities endpoint).
+FROM registry.access.redhat.com/hi/python:3.14.10-builder@sha256:ac23e0af2ed55ba0020878a6cb4fc1bd9fd380cbd95ef5b9a193b2bb719451c1
+
+USER root
+
+# System deps for pnp.sh + Lean/Mathlib builds:
+# git, curl, python3 are the join.txt requirements (python3/curl already in
+# base); gcc/make for Lean native linking, tar/gzip/xz for elan+cache,
+# ca-certificates for TLS. Nothing else.
+RUN dnf install -y --setopt=install_weak_deps=False \
+      git gcc make tar gzip xz ca-certificates \
+    && dnf clean all && rm -rf /var/cache/dnf
+
+# GitHub CLI — pinned release, sha256 verified against the release checksums
+# file (gh_2.106.0_checksums.txt, linux_amd64 entry a476449f...).
+ARG GH_VERSION=2.106.0
+ARG GH_SHA256=a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033
+RUN curl -fsSL -o /tmp/gh.tar.gz \
+      "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz" \
+    && echo "${GH_SHA256}  /tmp/gh.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/gh.tar.gz -C /tmp \
+    && install -m 0755 "/tmp/gh_${GH_VERSION}_linux_amd64/bin/gh" /usr/local/bin/gh \
+    && rm -rf /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_amd64"
+
+# elan (Lean toolchain manager) — pinned release, sha256 computed from the
+# official release tarball on 2026-11-28 (elan publishes no checksums file).
+ARG ELAN_VERSION=4.4.0
+ARG ELAN_SHA256=0e8250aa2be86c7af929ade68db617af9edc8b9ccf6eaf5ece228250d0d032e2
+ENV ELAN_HOME=/opt/elan
+RUN curl -fsSL -o /tmp/elan.tar.gz \
+      "https://github.com/leanprover/elan/releases/download/v${ELAN_VERSION}/elan-x86_64-unknown-linux-gnu.tar.gz" \
+    && echo "${ELAN_SHA256}  /tmp/elan.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/elan.tar.gz -C /tmp \
+    && rm -f /tmp/elan.tar.gz
+
+# The elan tarball ships a single `elan-init` installer binary. Run it with
+# the exact toolchain the proofs repo pins (lean/lean-toolchain:
+# leanprover/lean4:v4.36.0, Mathlib rev fc4f59e...) as the default.
+# Mathlib's prebuilt cache (~6 GB) is NOT baked in: `tools/pnp.sh setup`
+# fetches it into the work volume on first run, per join.txt.
+RUN /tmp/elan-init -y --no-modify-path \
+      --default-toolchain leanprover/lean4:v4.36.0 \
+    && rm -f /tmp/elan-init
+# elan-init only records the default; it does not install the toolchain when
+# $HOME differs from the euid home (build runs as root, base HOME=/tmp).
+# Install it explicitly into ELAN_HOME so it is baked into the image.
+RUN ELAN_HOME=/opt/elan /opt/elan/bin/elan toolchain install leanprover/lean4:v4.36.0 \
+    && ELAN_HOME=/opt/elan /opt/elan/bin/elan default leanprover/lean4:v4.36.0 \
+    && /opt/elan/bin/lean --version \
+    && chmod -R a+rX /opt/elan
+
+ENV PATH="/opt/elan/bin:/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin" \
+    HOME=/work/home \
+    PNP_MODEL=muse-wonder
+
+WORKDIR /work
+USER 65532
+CMD ["/bin/bash"]

@@ -1,0 +1,13 @@
+[Unit]
+Description=Pull the pequalnp worker container image for the worker user (first boot)
+After=network-online.target pequalnp-fw.service
+Wants=network-online.target
+ConditionPathExists=!/home/worker/.worker-image-loaded
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pequalnp-load-worker
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

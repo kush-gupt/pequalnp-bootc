@@ -1,0 +1,9 @@
+[Unit]
+Description=Quarter-hourly egress allowlist refresh
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,83 @@
+name: build-images
+
+# Builds both images and publishes them to GHCR (public).
+# - worker: the Red Hat Hardened Image based sandbox that runs pnp.sh
+# - bootc:  the VM host OS; the VM upgrades by pulling new digests of
+#           ghcr.io/<owner>/pequalnp-bootc (bootc upgrade / auto-timer)
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly rebuild so base-image security updates land without a commit.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shellcheck scripts
+        run: |
+          sudo apt-get update && sudo apt-get install -y shellcheck
+          shellcheck worker/*.sh bootc/rootfs/usr/local/sbin/* scripts/*.sh deploy/*.sh
+      - name: nftables syntax check
+        run: |
+          sudo apt-get install -y nftables
+          # the ruleset references the dnsmasq user by name; it exists on
+          # the target image but not on a bare CI runner
+          sudo useradd -r -s /usr/sbin/nologin dnsmasq || true
+          sudo nft -c -f bootc/rootfs/etc/nftables/pequalnp.nft
+      - name: Hadolint Containerfiles
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: worker/Containerfile
+      - name: Hadolint bootc Containerfile
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: bootc/Containerfile
+
+  worker:
+    needs: lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: worker
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ghcr.io/${{ github.repository_owner }}/pequalnp-worker:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  bootc:
+    needs: lint
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: bootc
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ghcr.io/${{ github.repository_owner }}/pequalnp-bootc:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
