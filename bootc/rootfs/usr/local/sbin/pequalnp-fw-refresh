@@ -28,5 +28,5 @@ ELEMENTS="$(echo "$IPS" | paste -sd, -)"
 # when pequalnp-fw.service loads the ruleset, which bounds staleness to
 # one boot cycle; the accumulated addresses belong to the allowlisted
 # operators' announced space.
-nft add element inet pequalnp allow4 "{ $ELEMENTS }"
-echo "allow4 added: $ELEMENTS"
+nft add element inet pequalnp allow4dyn "{ $ELEMENTS }"
+echo "allow4dyn added: $ELEMENTS"

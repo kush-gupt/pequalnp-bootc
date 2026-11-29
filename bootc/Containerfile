@@ -18,6 +18,7 @@ COPY rootfs/ /
 
 RUN chmod 755 /usr/local/sbin/pequalnp-fw-refresh /usr/local/sbin/pequalnp-load-worker \
     && chmod 440 /etc/sudoers.d/pequalnp-worker \
+    && systemctl mask systemd-resolved.service \
     && systemctl enable \
       sshd dnsmasq \
       pequalnp-fw.service pequalnp-fw-refresh.timer \

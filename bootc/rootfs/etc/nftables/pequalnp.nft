@@ -12,6 +12,22 @@ table inet pequalnp {
     set allow4 {
         type ipv4_addr
         flags interval
+        # GitHub's published core ranges (api.github.com/meta, web+api+
+        # git+packages, fetched 2026-11-29). GitHub rotates individual
+        # host IPs inside these ranges on a 60s TTL, far too fast for
+        # per-IP tracking; the ranges are GitHub-operated space. The
+        # refresh service adds per-IP entries for the non-GitHub
+        # allowlisted names (pequalnp.com, Lean releases, Red Hat).
+        elements = { 140.82.112.0/20, 143.55.64.0/20,
+                     185.199.108.0/22, 192.30.252.0/22 }
+    }
+    # Dynamic per-IP set, populated by pequalnp-fw-refresh from the
+    # filtering resolver. Kept separate from allow4: adding an IP that
+    # falls inside a static CIDR above would fail the whole nft add
+    # with an interval-overlap error.
+    set allow4dyn {
+        type ipv4_addr
+        flags interval
     }
     chain input {
         type filter hook input priority 0; policy drop;
@@ -28,5 +44,6 @@ table inet pequalnp {
         meta skuid "dnsmasq" tcp dport 53 ip daddr 1.1.1.1 accept
         udp dport 123 accept
         tcp dport 443 ip daddr @allow4 accept
+        tcp dport 443 ip daddr @allow4dyn accept
     }
 }
