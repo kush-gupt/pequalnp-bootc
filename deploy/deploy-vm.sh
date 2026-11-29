@@ -15,7 +15,7 @@ podman run --rm --privileged \
   -v "$PWD/deploy/bib-config.toml:/config.toml:ro" \
   -v /var/lib/containers/storage:/var/lib/containers/storage \
   quay.io/centos-bootc/bootc-image-builder:latest \
-  --type qcow2 --config /config.toml "$IMAGE"
+  --type qcow2 --rootfs xfs --config /config.toml "$IMAGE"
 
 virsh -c qemu:///system vol-create-as images "$VM.qcow2" 80G --format qcow2 2>/dev/null || true
 virsh -c qemu:///system vol-upload --pool images "$VM.qcow2" output/qcow2/disk.qcow2
