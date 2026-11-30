@@ -70,6 +70,24 @@ processes in parallel (standard runners have 4 vCPUs), gives each cube
 deadline. Rule of thumb: `ceil(cubes/shards/3) * cube_minutes` should
 stay under ~55 minutes.
 
+### Worker time limits (v2)
+
+Each cube runs in its own subprocess/process group and the per-cube
+limit is enforced by the parent with an OS-level kill of the process
+group — v1's in-solver timer interrupt proved unreliable (the first
+farm run lost all 20 shards to the job timeout with no results). The
+shard's result JSON is rewritten incrementally after every cube, so a
+timed-out or killed shard still uploads its partial coverage (finished
+cubes keep their verdicts; the rest read UNKNOWN with `timeout: true`).
+
+Local tests (cube counts, known SAT/UNSAT instances, cube coverage,
+CLI end-to-end, and a forced-timeout regression on a hard census cube):
+
+```
+uv venv .venv && uv pip install --python .venv/bin/python "python-sat>=1.8"
+.venv/bin/python tests/run_tests.py
+```
+
 ## How results come back
 
 Each shard uploads a `result-<shard>` artifact (JSON: per-cube status,
