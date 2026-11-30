@@ -1,0 +1,165 @@
+name: solve
+
+# Solver farm: exact circuit synthesis (CaDiCaL via python-sat) fanned out
+# over GitHub-hosted runners. One dispatch = a setup job that builds the
+# encoding and splits it into cubes, a matrix of shard jobs that solve
+# them (3 solver processes per 4-vCPU runner), and an aggregate job that
+# prints the verdict and any SAT gate list.
+#
+# Cost: this workflow is meant to live in a PUBLIC repository, where
+# standard GitHub-hosted runners are free. Per-job hard limit is 6 h;
+# shards are internally deadlined to ~65 min (see --deadline below).
+
+on:
+  workflow_dispatch:
+    inputs:
+      family:
+        description: "Problem family"
+        type: choice
+        options: [census, table, edge]
+        default: census
+      table:
+        description: "Table integer, decimal (census/table families)"
+        type: string
+        default: "1885488332"
+      side:
+        description: "Census side length (census family)"
+        type: string
+        default: "6"
+      n:
+        description: "Input count (table/edge families)"
+        type: string
+        default: "6"
+      edges:
+        description: 'Edge list like "0-3,1-3" (edge family)'
+        type: string
+        default: ""
+      k:
+        description: "Gate count to test"
+        type: string
+        required: true
+        default: "15"
+      mode:
+        description: "mono = AND/OR; gen = AND/OR/NOT; onenot = exactly one NOT"
+        type: choice
+        options: [mono, gen, onenot]
+        default: mono
+      cube_spec:
+        description: "g0/g0a/g0g1 = cube-and-conquer depth; none = seed portfolio"
+        type: choice
+        options: [g0, g0a, g0g1, none]
+        default: g0
+      shards:
+        description: "Max parallel shard jobs (GitHub matrix cap is 256)"
+        type: string
+        default: "32"
+      cube_minutes:
+        description: "Per-cube time limit, minutes"
+        type: string
+        default: "10"
+      seed_base:
+        description: "Base solver seed"
+        type: string
+        default: "1000"
+
+permissions:
+  contents: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      matrix: ${{ steps.cubes.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install uv and python-sat
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          uv venv .venv
+          uv pip install --python .venv/bin/python "python-sat>=1.8"
+      - name: Build encoding and split into cubes
+        id: cubes
+        run: |
+          mkdir -p out
+          .venv/bin/python solver-farm/src/make_cubes.py \
+            --family "${{ inputs.family }}" \
+            --table "${{ inputs.table }}" \
+            --side "${{ inputs.side }}" \
+            --n "${{ inputs.n }}" \
+            --edges "${{ inputs.edges }}" \
+            --k "${{ inputs.k }}" \
+            --mode "${{ inputs.mode }}" \
+            --cube-spec "${{ inputs.cube_spec }}" \
+            --shards "${{ inputs.shards }}" \
+            --out-prefix out | tee setup.log
+          echo "matrix=$(grep '^matrix=' setup.log | cut -d= -f2-)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cubes
+          path: out/
+
+  solve:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.setup.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install uv and python-sat
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          uv venv .venv
+          uv pip install --python .venv/bin/python "python-sat>=1.8"
+      - uses: actions/download-artifact@v4
+        with:
+          name: cubes
+          path: out/
+      - name: Solve shard ${{ matrix.shard }}
+        run: |
+          .venv/bin/python solver-farm/src/solve_one.py \
+            --family "${{ inputs.family }}" \
+            --table "${{ inputs.table }}" \
+            --side "${{ inputs.side }}" \
+            --n "${{ inputs.n }}" \
+            --edges "${{ inputs.edges }}" \
+            --k "${{ inputs.k }}" \
+            --mode "${{ inputs.mode }}" \
+            --cubes-file out/cubes.json \
+            --chunks-file out/chunks.json \
+            --shard "${{ matrix.shard }}" \
+            --seed-base "${{ inputs.seed_base }}" \
+            --time-limit "$(( ${{ inputs.cube_minutes }} * 60 ))" \
+            --deadline 3900 \
+            --parallel 3 \
+            --out "result-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result-${{ matrix.shard }}
+          path: result-${{ matrix.shard }}.json
+
+  aggregate:
+    needs: solve
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: result-*
+          merge-multiple: true
+          path: results/
+      - name: Aggregate
+        run: python3 solver-farm/src/aggregate.py results/
