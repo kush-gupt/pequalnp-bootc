@@ -16,7 +16,7 @@ on:
       family:
         description: "Problem family"
         type: choice
-        options: [census, table, edge]
+        options: [census, table, edge, edge10]
         default: census
       table:
         description: "Table integer, decimal (census/table families)"
@@ -34,6 +34,16 @@ on:
         description: 'Edge list like "0-3,1-3" (edge family)'
         type: string
         default: ""
+      aux:
+        description: "Aux wire column (edge10 family only)"
+        type: choice
+        options: [c0, c1, x0, nx0, or02]
+        default: c0
+      consts:
+        description: "Constant wires (table family only; off = desk semantics)"
+        type: choice
+        options: [on, off]
+        default: "on"
       k:
         description: "Gate count to test"
         type: string
@@ -52,11 +62,11 @@ on:
       shards:
         description: "Max parallel shard jobs (GitHub matrix cap is 256)"
         type: string
-        default: "32"
+        default: "20"
       cube_minutes:
         description: "Per-cube time limit, minutes"
         type: string
-        default: "10"
+        default: "5"
       seed_base:
         description: "Base solver seed"
         type: string
@@ -92,6 +102,8 @@ jobs:
             --side "${{ inputs.side }}" \
             --n "${{ inputs.n }}" \
             --edges "${{ inputs.edges }}" \
+            --aux "${{ inputs.aux }}" \
+            --consts "${{ inputs.consts }}" \
             --k "${{ inputs.k }}" \
             --mode "${{ inputs.mode }}" \
             --cube-spec "${{ inputs.cube_spec }}" \
@@ -133,6 +145,8 @@ jobs:
             --side "${{ inputs.side }}" \
             --n "${{ inputs.n }}" \
             --edges "${{ inputs.edges }}" \
+            --aux "${{ inputs.aux }}" \
+            --consts "${{ inputs.consts }}" \
             --k "${{ inputs.k }}" \
             --mode "${{ inputs.mode }}" \
             --cubes-file out/cubes.json \
