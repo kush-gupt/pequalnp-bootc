@@ -21,7 +21,9 @@ upload step: completed cubes keep their verdicts, the rest read UNKNOWN.
 
 Writes a JSON result file:
   {problem, k, mode, shard, status, cubes: [{id, status, seconds}...],
-   gates (when SAT), verify (when SAT), hostname, elapsed}
+   ncubes_assigned, ncubes_total (cubes in the whole run, so aggregate.py
+   can certify coverage), gates (when SAT), verify (when SAT), hostname,
+   elapsed}
 where status is SAT if any cube was SAT, UNSAT if every assigned cube was
 proven UNSAT, else UNKNOWN (some cube timed out / never started).
 """
@@ -117,11 +119,16 @@ def _kill_group(proc):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--family", required=True,
-                    choices=["census", "table", "edge"])
+                    choices=["census", "table", "edge", "edge10"])
     ap.add_argument("--table", default=None)
     ap.add_argument("--side", type=int, default=6)
     ap.add_argument("--n", type=int, default=6)
     ap.add_argument("--edges", default=None)
+    ap.add_argument("--aux", default="c0",
+                    choices=["c0", "c1", "x0", "nx0", "or02"],
+                    help="edge10 only: fixed column of the aux wire")
+    ap.add_argument("--consts", default="on", choices=["on", "off"],
+                    help="table only: off drops the const0/const1 wires")
     ap.add_argument("--k", type=int, required=True)
     ap.add_argument("--mode", default="mono")
     ap.add_argument("--cubes-file", default=None,
@@ -145,13 +152,16 @@ def main():
         edges = [tuple(int(x) for x in pair.split("-"))
                  for pair in args.edges.split(",")]
     prob = make_problem(args.family, table=args.table, side=args.side,
-                        n=args.n, edges=edges)
+                        n=args.n, edges=edges, aux=args.aux,
+                        consts=(args.consts == "on"))
     clauses, gates_meta = build(prob, args.k, args.mode)
     _CTX.update(clauses=clauses, gates_meta=gates_meta, prob=prob)
 
+    ncubes_total = 1
     if args.cubes_file:
         with open(args.cubes_file) as f:
             cubes = json.load(f)["cubes"]
+        ncubes_total = len(cubes)
         if args.chunks_file:
             with open(args.chunks_file) as f:
                 my_ids = json.load(f)["chunks"][args.shard]
@@ -169,7 +179,8 @@ def main():
 
     result = {"problem": prob.describe(), "k": args.k, "mode": args.mode,
               "shard": args.shard, "hostname": socket.gethostname(),
-              "ncubes_assigned": len(jobs), "cubes": [], "status": "UNKNOWN"}
+              "ncubes_assigned": len(jobs), "ncubes_total": ncubes_total,
+              "cubes": [], "status": "UNKNOWN"}
     by_id = {cid: {"id": cid, "status": "UNKNOWN", "seconds": 0}
              for cid, _ in my_cubes}
     t0 = time.time()
