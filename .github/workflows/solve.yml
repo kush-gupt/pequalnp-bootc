@@ -42,7 +42,7 @@ on:
       consts:
         description: "Constant wires (table family only; off = desk semantics)"
         type: choice
-        options: [on, off]
+        options: ["on", "off"]
         default: "on"
       k:
         description: "Gate count to test"
