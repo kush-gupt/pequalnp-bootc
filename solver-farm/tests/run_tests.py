@@ -18,6 +18,18 @@ Covers:
      cube is still running (incremental writes), a SIGTERM mid-solve
      must still leave a valid file, and the shard deadline must cut a
      long cube the same way.
+  6. edge10 family: for every aux mode the encoder target and the aux
+     wire's fixed column match a brute-force evaluator; k=2 SAT /
+     k=1 UNSAT end-to-end on a 3-vertex path graph.
+  7. table consts=off: NB drops to n and satisfiability agrees with
+     consts=on at k where a constant-free hand circuit exists (and at
+     the k below it).
+  8. strided chunking: chunks partition the cube set exactly and sizes
+     differ by at most 1.
+  9. aggregate hardening: complete all-UNSAT coverage -> UNSAT; a
+     missing shard -> UNKNOWN with the exact missing count; a cube
+     left UNKNOWN by its shard -> UNKNOWN; any SAT shard -> SAT; the
+     seconds histogram is emitted.
 
 Exits 0 iff every check passes.
 """
@@ -330,6 +342,183 @@ def test_incremental_and_signal():
                 proc.wait()
 
 
+def test_edge10():
+    from encoder import make_problem, build, extract_gates, verify
+    from pysat.solvers import Cadical195
+    path_edges = [(0, 1), (1, 2)]
+
+    def brute_target(r, edges):
+        return 1 if any(((r >> u) & 1) and ((r >> v) & 1)
+                        for (u, v) in edges) else 0
+
+    aux_want = {"c0": lambda r: 0, "c1": lambda r: 1,
+                "x0": lambda r: r & 1, "nx0": lambda r: 1 - (r & 1),
+                "or02": lambda r: (r & 1) | ((r >> 2) & 1)}
+    ok = True
+    for aux, fn in aux_want.items():
+        p = make_problem("edge10", n=3, edges=path_edges, aux=aux)
+        ok &= (p.NB == 4 and p.ROWS == 8
+               and all(p.target[r] == brute_target(r, path_edges)
+                       for r in range(8))
+               and all(p.wire_const(3, r) == fn(r) for r in range(8))
+               and all(p.wire_const(w, r) == ((r >> w) & 1)
+                       for w in range(3) for r in range(8)))
+    check("edge10: target + aux column match brute force (5 modes)", ok)
+
+    petersen = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 0), (0, 5), (1, 6),
+                (2, 7), (3, 8), (4, 9), (5, 7), (7, 9), (9, 6), (6, 8),
+                (8, 5)]
+    p = make_problem("edge10", n=10, edges=petersen, aux="nx0")
+    check("edge10: Petersen shape NB=11 ROWS=1024, target brute-forced",
+          p.NB == 11 and p.ROWS == 1024
+          and all(p.target[r] == brute_target(r, petersen)
+                  for r in range(1024)))
+
+    p = make_problem("edge10", n=3, edges=path_edges, aux="nx0")
+    sat_ok = unsat_ok = False
+    clauses, meta = build(p, 2, "mono")
+    s = Cadical195(bootstrap_with=clauses)
+    if s.solve() is True:
+        sat_ok = verify(p, extract_gates(set(s.get_model()), meta))
+    s.delete()
+    clauses, _ = build(p, 1, "mono")
+    s = Cadical195(bootstrap_with=clauses)
+    unsat_ok = s.solve() is False
+    s.delete()
+    check("edge10: path graph k=2 SAT (verified), k=1 UNSAT",
+          sat_ok and unsat_ok)
+
+    rejected = False
+    try:
+        make_problem("edge10", n=2, edges=[(0, 1)], aux="or02")
+    except ValueError:
+        rejected = True
+    check("edge10: aux or02 with n=2 rejected", rejected)
+
+
+def test_table_consts():
+    from encoder import make_problem, build, extract_gates, verify
+    from pysat.solvers import Cadical195
+
+    def solve(prob, k):
+        clauses, meta = build(prob, k, "mono")
+        s = Cadical195(bootstrap_with=clauses)
+        res = s.solve()
+        gates = (extract_gates(set(s.get_model()), meta)
+                 if res is True else None)
+        s.delete()
+        return res, gates
+
+    p_on = make_problem("table", table=str(F_TABLE), n=4)
+    p_off = make_problem("table", table=str(F_TABLE), n=4, consts=False)
+    check("table consts: NB is n+2 on, n off",
+          p_on.NB == 6 and p_off.NB == 4,
+          f"(on={p_on.NB} off={p_off.NB})")
+    # F = (x0&x1)|(x2&x3) has a 3-gate constant-free circuit, none with 2
+    r_on, g_on = solve(p_on, 3)
+    r_off, g_off = solve(p_off, 3)
+    check("table consts: k=3 SAT both ways, gates verify",
+          r_on is True and r_off is True
+          and verify(p_on, g_on) and verify(p_off, g_off),
+          f"(on={r_on} off={r_off})")
+    r_on, _ = solve(p_on, 2)
+    r_off, _ = solve(p_off, 2)
+    check("table consts: k=2 UNSAT both ways",
+          r_on is False and r_off is False)
+
+
+def test_chunking_strided():
+    from make_cubes import chunk_indices
+    ok = True
+    detail = ""
+    for (n, shards) in [(10, 3), (7, 7), (5, 32), (43, 20), (1, 4),
+                        (100, 256), (0, 8)]:
+        chunks = chunk_indices(n, shards)
+        flat = [i for c in chunks for i in c]
+        sizes = [len(c) for c in chunks]
+        good = (sorted(flat) == list(range(n))
+                and (not sizes or max(sizes) - min(sizes) <= 1)
+                and all(c == list(range(i, n, len(chunks)))
+                        for i, c in enumerate(chunks) if n > 0))
+        if not good:
+            ok = False
+            detail = f"(n={n} shards={shards} chunks={chunks})"
+    check("strided chunking: exact partition, sizes within 1, "
+          "chunk i == cubes[i::m]", ok, detail)
+
+
+def _write_result(d, shard, cube_specs, total, status=None):
+    """cube_specs: list of (cube_id, cube_status, seconds)."""
+    cubes = [{"id": cid, "status": st, "seconds": sec}
+             for (cid, st, sec) in cube_specs]
+    if status is None:
+        status = ("SAT" if any(st == "SAT" for _, st, _ in cube_specs)
+                  else "UNSAT" if all(st == "UNSAT"
+                                      for _, st, _ in cube_specs)
+                  else "UNKNOWN")
+    r = {"problem": {"family": "table", "n": 4}, "k": 2, "mode": "mono",
+         "shard": shard, "status": status, "hostname": "test",
+         "elapsed": 1.0, "ncubes_total": total, "cubes": cubes}
+    if status == "SAT":
+        r["gates"] = [(0, 0, 1)]
+        r["verify"] = True
+        r["sat_cube"] = cube_specs[0][0]
+    with open(os.path.join(d, f"result-{shard}.json"), "w") as f:
+        json.dump(r, f)
+
+
+def test_aggregate_hardening():
+    cases = []
+
+    def run_case(name, writer, want_verdict, extra_needles=()):
+        with tempfile.TemporaryDirectory() as d:
+            writer(d)
+            p, _ = run_cli([os.path.join(SRC, "aggregate.py"), d])
+            ok = f"Verdict: {want_verdict}" in p.stdout and all(
+                x in p.stdout for x in extra_needles)
+            cases.append((name, ok, p.stdout))
+
+    run_case("complete UNSAT",
+             lambda d: (_write_result(d, 0, [(0, "UNSAT", 0.05),
+                                             (1, "UNSAT", 2.5)], 4),
+                        _write_result(d, 1, [(2, "UNSAT", 30.0),
+                                             (3, "UNSAT", 400.0)], 4)),
+             "UNSAT", ("histogram", ">=300s: 1"))
+    run_case("missing shard",
+             lambda d: _write_result(d, 0, [(0, "UNSAT", 0.05),
+                                            (1, "UNSAT", 2.5)], 4),
+             "UNKNOWN", ("missing 2",))
+    run_case("cube left UNKNOWN",
+             lambda d: (_write_result(d, 0, [(0, "UNSAT", 0.05),
+                                             (1, "UNSAT", 2.5)], 4),
+                        _write_result(d, 1, [(2, "UNSAT", 30.0),
+                                             (3, "UNKNOWN", 5.0)], 4)),
+             "UNKNOWN", ("missing 0",))
+    run_case("any SAT",
+             lambda d: (_write_result(d, 0, [(0, "UNSAT", 0.05),
+                                             (1, "UNSAT", 2.5)], 4),
+                        _write_result(d, 1, [(2, "SAT", 1.0)], 4,
+                                      status="SAT")),
+             "SAT")
+
+    def stray_files(d):
+        _write_result(d, 0, [(0, "UNSAT", 0.05), (1, "UNSAT", 2.5)], 4)
+        _write_result(d, 1, [(2, "UNSAT", 30.0), (3, "UNSAT", 400.0)], 4)
+        # run-metadata files sharing the results dir must be skipped,
+        # not crash the aggregator (cubes.json doubles as meta source)
+        with open(os.path.join(d, "cubes.json"), "w") as f:
+            json.dump({"meta": {"ncubes": 4}, "cubes": [[], [], [], []]}, f)
+        with open(os.path.join(d, "chunks.json"), "w") as f:
+            json.dump({"chunks": [[0, 1], [2, 3]]}, f)
+        with open(os.path.join(d, "matrix.json"), "w") as f:
+            json.dump({"shard": [0, 1]}, f)
+
+    run_case("stray metadata files skipped", stray_files, "UNSAT")
+    for name, ok, out in cases:
+        check(f"aggregate hardening: {name}", ok,
+              "" if ok else f"\n{out}")
+
+
 def main():
     test_cube_counts()
     test_known_instances()
@@ -338,6 +527,10 @@ def main():
     test_cli_end_to_end()
     test_forced_timeout()
     test_incremental_and_signal()
+    test_edge10()
+    test_table_consts()
+    test_chunking_strided()
+    test_aggregate_hardening()
     if FAILURES:
         print(f"\n{len(FAILURES)} FAILURE(S): {FAILURES}")
         return 1
