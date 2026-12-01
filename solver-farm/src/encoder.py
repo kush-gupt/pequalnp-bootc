@@ -11,7 +11,9 @@ Faithful unification of the three Bluefin encoders already in use:
   * family "edge"    <- rep60243.py : edge function of a graph on n
     vertices (target row r = 1 iff some edge has both endpoints set in r),
     base wires = n inputs + const0 + const1, ROWS = 2^n.
-    Modes: "mono" and "onenot" (AND/OR/NOT with EXACTLY ONE not gate).
+    Modes: "mono", "onenot" (AND/OR/NOT with EXACTLY ONE not gate), and
+    "gen" (AND/OR/NOT anywhere; the gate encoding is shared with "table",
+    only check_mode gated it off for this family until 2026-11-30).
 
 Encoding shape (identical to the originals, including variable allocation
 order, so variable numbers match the Bluefin scripts for the same problem):
@@ -109,8 +111,8 @@ class Problem:
             raise ValueError("census family is monotone-only")
         if self.family == "table" and mode not in ("mono", "gen"):
             raise ValueError("table family modes: mono, gen")
-        if self.family == "edge" and mode not in ("mono", "onenot"):
-            raise ValueError("edge family modes: mono, onenot")
+        if self.family == "edge" and mode not in ("mono", "onenot", "gen"):
+            raise ValueError("edge family modes: mono, onenot, gen")
 
     def describe(self):
         d = {"family": self.family, "T": str(self.T), "rows": self.ROWS,
