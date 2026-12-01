@@ -27,8 +27,10 @@ Cube specs:
   none  a single empty cube (pure seed/phase portfolio sharding)
 
 Output: cubes.json (all cubes as literal lists) + chunks.json (balanced
-partition of cube indices into <= --shards groups) + matrix.json
-({"shard": [0..m-1]}) for the GitHub Actions dynamic matrix.
+STRIDED partition of cube indices into <= --shards groups: shard i gets
+cubes[i::m], so consecutive cubes -- which share gate-0 prefixes and
+tend to have correlated difficulty -- land in different shards) +
+matrix.json ({"shard": [0..m-1]}) for the GitHub Actions dynamic matrix.
 """
 
 import argparse
@@ -77,25 +79,30 @@ def enumerate_cubes(prob, gates_meta, mode, spec):
 
 
 def chunk_indices(n, shards):
+    """Strided partition of range(n) into m = min(shards, n) chunks:
+    chunk i is cubes[i::m]. Sizes differ by at most 1, and the stride
+    spreads each gate-0 prefix family across all shards (the flat cube
+    list is gate-0-major, so contiguous chunks cluster difficulty)."""
+    if n <= 0:
+        return [[]]
     m = max(1, min(shards, n))
-    base, rem = divmod(n, m)
-    chunks, start = [], 0
-    for i in range(m):
-        size = base + (1 if i < rem else 0)
-        chunks.append(list(range(start, start + size)))
-        start += size
-    return chunks
+    return [list(range(i, n, m)) for i in range(m)]
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--family", required=True,
-                    choices=["census", "table", "edge"])
+                    choices=["census", "table", "edge", "edge10"])
     ap.add_argument("--table", default=None, help="table integer (decimal)")
     ap.add_argument("--side", type=int, default=6)
     ap.add_argument("--n", type=int, default=6)
     ap.add_argument("--edges", default=None,
                     help='edge list like "0-3,1-3,0-4" (edge family)')
+    ap.add_argument("--aux", default="c0",
+                    choices=["c0", "c1", "x0", "nx0", "or02"],
+                    help="edge10 only: fixed column of the aux wire")
+    ap.add_argument("--consts", default="on", choices=["on", "off"],
+                    help="table only: off drops the const0/const1 wires")
     ap.add_argument("--k", type=int, required=True)
     ap.add_argument("--mode", default="mono")
     ap.add_argument("--cube-spec", default="g0",
@@ -109,7 +116,8 @@ def main():
         edges = [tuple(int(x) for x in pair.split("-"))
                  for pair in args.edges.split(",")]
     prob = make_problem(args.family, table=args.table, side=args.side,
-                        n=args.n, edges=edges)
+                        n=args.n, edges=edges, aux=args.aux,
+                        consts=(args.consts == "on"))
     clauses, gates_meta = build(prob, args.k, args.mode)
     cubes = enumerate_cubes(prob, gates_meta, args.mode, args.cube_spec)
     chunks = chunk_indices(len(cubes), args.shards)
