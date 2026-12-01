@@ -78,6 +78,10 @@ def test_cube_counts():
                                  edges=[tuple(int(x) for x in p.split("-"))
                                         for p in EDGES8.split(",")]),
          6, "onenot", "g0", 120),
+        ("edge gen=120", dict(family="edge", n=8,
+                              edges=[tuple(int(x) for x in p.split("-"))
+                                     for p in EDGES8.split(",")]),
+         6, "gen", "g0", 120),
     ]
     for name, kw, k, mode, spec, want in cases:
         prob = make_problem(**kw)
@@ -114,6 +118,35 @@ def test_known_instances():
     r = solve_whole(("edge", ["--edges", TRI_EDGES, "--n", "3"]),
                     2, "mono")
     check("triangle k=2 UNSAT", r["status"] == "UNSAT", f"({r['status']})")
+    r = solve_whole(("edge", ["--edges", TRI_EDGES, "--n", "3"]),
+                    5, "gen")
+    check("triangle k=5 gen SAT", r["status"] == "SAT" and r["verify"] is True,
+          f"({r['status']})")
+    r = solve_whole(("edge", ["--edges", TRI_EDGES, "--n", "3"]),
+                    2, "gen")
+    check("triangle k=2 gen UNSAT", r["status"] == "UNSAT", f"({r['status']})")
+    r = solve_whole(("edge", ["--edges", "0-1", "--n", "2"]),
+                    1, "gen")
+    check("single edge k=1 gen SAT", r["status"] == "SAT" and r["verify"] is True,
+          f"({r['status']})")
+
+
+def test_edge_gen_encoding():
+    """gen differs from onenot only by the exactly-one-NOT onehot at the
+    end: for k gates that is 1 + k*(k-1)/2 extra clauses in onenot, and
+    the variable counts are identical."""
+    from encoder import make_problem, build
+    petersen = [(0, 1), (1, 2), (2, 3), (3, 4), (4, 0), (0, 5), (1, 6),
+                (2, 7), (3, 8), (4, 9), (5, 7), (7, 9), (9, 6), (6, 8),
+                (8, 5)]
+    prob = make_problem("edge", n=11, edges=petersen)
+    for k in (6, 18):
+        cg, _ = build(prob, k, "gen")
+        co, _ = build(prob, k, "onenot")
+        want = 1 + k * (k - 1) // 2
+        check(f"edge gen vs onenot clauses k={k}",
+              len(co) - len(cg) == want,
+              f"(gen={len(cg)} onenot={len(co)} want_diff={want})")
 
 
 def test_coverage():
@@ -300,6 +333,7 @@ def test_incremental_and_signal():
 def main():
     test_cube_counts()
     test_known_instances()
+    test_edge_gen_encoding()
     test_coverage()
     test_cli_end_to_end()
     test_forced_timeout()
