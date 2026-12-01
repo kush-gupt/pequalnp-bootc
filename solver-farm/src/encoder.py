@@ -8,12 +8,25 @@ Faithful unification of the three Bluefin encoders already in use:
   * family "table"   <- sat2.py     : n-input truth table, base wires =
     n inputs + const0 + const1, ROWS = 2^n, target = bits of T.
     Modes: "mono" (AND/OR) and "gen" (AND/OR/NOT anywhere).
+    Option consts=False drops the two constant wires (NB = n), matching
+    desk HasCircuitSize semantics: gates may still build constants via
+    NOT, at honest gate cost.
   * family "edge"    <- rep60243.py : edge function of a graph on n
     vertices (target row r = 1 iff some edge has both endpoints set in r),
     base wires = n inputs + const0 + const1, ROWS = 2^n.
     Modes: "mono", "onenot" (AND/OR/NOT with EXACTLY ONE not gate), and
     "gen" (AND/OR/NOT anywhere; the gate encoding is shared with "table",
     only check_mode gated it off for this family until 2026-11-30).
+  * family "edge10"  : edge function of a graph on n vertices in the
+    desk/annealer wire convention for L-meta-1885-style statements:
+    base wires = n inputs + ONE aux wire at index n whose column is
+    FIXED by the aux parameter (not a free variable, no const wires):
+      c0: 0    c1: 1    x0: input 0    nx0: NOT input 0
+      or02: input 0 OR input 2
+    ROWS = 2^n over the n real inputs; the target is the edge function
+    of those inputs (the aux wire is a resource the circuit may read,
+    never part of the target). NB = n + 1, gate j -> wire n+1+j.
+    Modes: "mono", "onenot", "gen" (same as "edge").
 
 Encoding shape (identical to the originals, including variable allocation
 order, so variable numbers match the Bluefin scripts for the same problem):
@@ -32,6 +45,8 @@ lists of SAT variable numbers -- exactly what the cube splitter needs.
 
 OPS_MONO = (0, 1)        # and, or
 OPS_FULL = (0, 1, 2)     # and, or, not
+
+AUX_MODES = ("c0", "c1", "x0", "nx0", "or02")
 
 
 class Enc:
@@ -56,7 +71,8 @@ class Enc:
 class Problem:
     """A problem spec: family + parameters. Build via make_problem()."""
 
-    def __init__(self, family, table=None, side=6, n=6, edges=None):
+    def __init__(self, family, table=None, side=6, n=6, edges=None,
+                 aux=None, consts=True):
         self.family = family
         if family == "census":
             self.side = side
@@ -68,8 +84,10 @@ class Problem:
         elif family == "table":
             self.n = n
             self.T = int(table)
+            self.consts = bool(consts)
             self.NIN = n
-            self.NB = n + 2                 # inputs + const0 + const1
+            # inputs + const0 + const1, or inputs only (consts=False)
+            self.NB = n + 2 if self.consts else n
             self.ROWS = 1 << n
             self.target = [(self.T >> r) & 1 for r in range(self.ROWS)]
         elif family == "edge":
@@ -84,8 +102,43 @@ class Problem:
                     T |= (1 << r)
             self.T = T
             self.target = [(T >> r) & 1 for r in range(self.ROWS)]
+        elif family == "edge10":
+            if aux is None:
+                aux = "c0"
+            if aux not in AUX_MODES:
+                raise ValueError(f"edge10 aux must be one of {AUX_MODES}, "
+                                 f"got {aux!r}")
+            if aux == "or02" and n < 3:
+                raise ValueError("edge10 aux 'or02' needs n >= 3")
+            self.n = n
+            self.aux = aux
+            self.edges = [tuple(e) for e in edges]
+            self.NIN = n
+            self.NB = n + 1                 # inputs + fixed aux wire
+            self.ROWS = 1 << n
+            T = 0
+            for r in range(self.ROWS):
+                if any((r >> u) & 1 and (r >> v) & 1 for (u, v) in self.edges):
+                    T |= (1 << r)
+            self.T = T
+            self.target = [(T >> r) & 1 for r in range(self.ROWS)]
         else:
             raise ValueError(f"unknown family {family!r}")
+
+    # value of the edge10 aux wire (base wire n) on row r: a FIXED
+    # column determined by the aux parameter, never a free variable
+    def aux_value(self, r):
+        x0 = r & 1
+        if self.aux == "c0":
+            return 0
+        if self.aux == "c1":
+            return 1
+        if self.aux == "x0":
+            return x0
+        if self.aux == "nx0":
+            return 1 - x0
+        # or02 (n >= 3 enforced in __init__)
+        return x0 | ((r >> 2) & 1)
 
     # value of base wire w on row r (constant across the solve)
     def wire_const(self, w, r):
@@ -94,9 +147,12 @@ class Problem:
             if w < self.side:
                 return 1 if u == w else 0
             return 1 if v == w - self.side else 0
-        # table / edge: wires 0..n-1 are inputs, n is const0, n+1 is const1
         if w < self.n:
             return (r >> w) & 1
+        if self.family == "edge10":
+            return self.aux_value(r)        # w == n is the aux wire
+        # table / edge: wire n is const0, wire n+1 is const1
+        # (table with consts=False has NB == n, so w < n always above)
         return 0 if w == self.n else 1
 
     def allowed_ops(self, mode):
@@ -113,6 +169,8 @@ class Problem:
             raise ValueError("table family modes: mono, gen")
         if self.family == "edge" and mode not in ("mono", "onenot", "gen"):
             raise ValueError("edge family modes: mono, onenot, gen")
+        if self.family == "edge10" and mode not in ("mono", "onenot", "gen"):
+            raise ValueError("edge10 family modes: mono, onenot, gen")
 
     def describe(self):
         d = {"family": self.family, "T": str(self.T), "rows": self.ROWS,
@@ -121,13 +179,19 @@ class Problem:
             d["side"] = self.side
         else:
             d["n"] = self.n
-        if self.family == "edge":
+        if self.family == "table":
+            d["consts"] = self.consts
+        if self.family in ("edge", "edge10"):
             d["edges"] = [list(e) for e in self.edges]
+        if self.family == "edge10":
+            d["aux"] = self.aux
         return d
 
 
-def make_problem(family, table=None, side=6, n=6, edges=None):
-    return Problem(family, table=table, side=side, n=n, edges=edges)
+def make_problem(family, table=None, side=6, n=6, edges=None,
+                 aux=None, consts=True):
+    return Problem(family, table=table, side=side, n=n, edges=edges,
+                   aux=aux, consts=consts)
 
 
 def build(prob, k, mode):
