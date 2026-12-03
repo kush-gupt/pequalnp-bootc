@@ -2,10 +2,10 @@
 # Base: hi/python builder variant (the only hardened variant with bash+dnf,
 # which pnp.sh / lake need at runtime). Pinned by digest, not tag.
 # Catalog: registry.access.redhat.com/hi/python:3.14.10-builder
-#   digest sha256:ac23e0af2ed55ba0020878a6cb4fc1bd9fd380cbd95ef5b9a193b2bb719451c1
+#   digest sha256:e3c42a540c8fdf576f8805661e86885a8e3751c0a9a29bb9da6d8782dcd52fa8
 #   UID 65532, SLSA Build L3. CVE check 2026-11-28: 0 critical, 8 high,
 #   20 medium, 3 low for this tag (catalog /vulnerabilities endpoint).
-FROM registry.access.redhat.com/hi/python:3.14.10-builder@sha256:ac23e0af2ed55ba0020878a6cb4fc1bd9fd380cbd95ef5b9a193b2bb719451c1
+FROM registry.access.redhat.com/hi/python:3.14.10-builder@sha256:e3c42a540c8fdf576f8805661e86885a8e3751c0a9a29bb9da6d8782dcd52fa8
 
 USER root
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
